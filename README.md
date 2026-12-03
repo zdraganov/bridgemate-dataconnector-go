@@ -97,12 +97,19 @@ Systems' reference client, the compatibility contract of every client library, a
 
 ```
 git clone --depth 1 https://github.com/BridgeSystems/Bridgemate-Data-Connector-Scoring-Program-Client /tmp/bmdc-ref
-BMDC_FIXTURES=/tmp/bmdc-ref/tools/DtoGenerator/fixtures go test ./...
+BMDC_FIXTURES=/tmp/bmdc-ref/tools/DtoGenerator/fixtures \
+BMDC_SAMPLES=/tmp/bmdc-ref/emulator/BridgeSystems.Bridgemate.DataConnectorClientEmulator/DTOs \
+go test ./...
 ```
 
 Each request fixture is decoded into this package's types, sent through the typed method and compared with
-what went on the wire; each response fixture is served and read back. CI does the same. The fixtures are
-not copied into this repository.
+what went on the wire; each response fixture is served and read back. `BMDC_SAMPLES` adds the sample events
+of their Scoring Program Emulator (full pairs, individual and teams events): each is decoded with unknown
+properties refused and must encode back to the same data. CI does all of this. Neither the fixtures nor the
+samples are copied into this repository.
+
+The emulator itself plays the part of a scoring program, like this client, so it cannot stand in for the
+Data Connector: testing against a live one needs BCS 5.
 
 ## Licence
 

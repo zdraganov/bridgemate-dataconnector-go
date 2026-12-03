@@ -18,6 +18,7 @@ jobs:
       - run: go test -v ./...
         env:
           BMDC_FIXTURES: ${{ runner.temp }}/bmdc-ref/tools/DtoGenerator/fixtures
+          BMDC_SAMPLES: ${{ runner.temp }}/bmdc-ref/emulator/BridgeSystems.Bridgemate.DataConnectorClientEmulator/DTOs
       - name: Cross-compile bmdc
         run: |
           GOOS=linux GOARCH=arm64 go build -o /dev/null ./cmd/bmdc

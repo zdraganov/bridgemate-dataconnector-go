@@ -1,14 +1,17 @@
 package dataconnector
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -250,4 +253,122 @@ func TestResponseFixtures(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestEmulatorSamples round-trips the sample events of Bridge Systems' Scoring
+// Program Emulator (full pairs, individual and teams events) through this
+// package's types: decoding refuses unknown properties, so a property missing
+// here fails, and the re-encoded JSON must say the same. Point BMDC_SAMPLES at
+// emulator/BridgeSystems.Bridgemate.DataConnectorClientEmulator/DTOs of a
+// clone of the reference repository (the samples are not redistributable).
+func TestEmulatorSamples(t *testing.T) {
+	dir := os.Getenv("BMDC_SAMPLES")
+	if dir == "" {
+		t.Skip("BMDC_SAMPLES not set")
+	}
+	files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
+	if len(files) == 0 {
+		t.Fatal("no samples")
+	}
+	for _, file := range files {
+		t.Run(filepath.Base(file), func(t *testing.T) {
+			raw, _ := os.ReadFile(file)
+			raw = bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf"))
+			var v any = new(InitDTO)
+			if bytes.HasPrefix(bytes.TrimSpace(raw), []byte("[")) {
+				v = new([]ResultDTO)
+			}
+			dec := json.NewDecoder(bytes.NewReader(raw))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(v); err != nil {
+				t.Fatalf("decode into %T: %v", v, err)
+			}
+			got, err := json.Marshal(v)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The samples leave some defaults out and send some empty arrays:
+			// compare the data, with every default value (null, "", 0, false,
+			// []) the same as a left-out property.
+			if g, w := dropDefaults(normalize(t, got)), dropDefaults(normalize(t, raw)); !reflect.DeepEqual(g, w) {
+				t.Errorf("round trip changed the data: %s", firstDiff("", g, w))
+			}
+		})
+	}
+}
+
+// firstDiff names the first place where got and want differ.
+func firstDiff(path string, got, want any) string {
+	switch w := want.(type) {
+	case map[string]any:
+		g, ok := got.(map[string]any)
+		if !ok {
+			return fmt.Sprintf("%s: got %v, want an object", path, got)
+		}
+		keys := map[string]bool{}
+		for k := range w {
+			keys[k] = true
+		}
+		for k := range g {
+			keys[k] = true
+		}
+		names := make([]string, 0, len(keys))
+		for k := range keys {
+			names = append(names, k)
+		}
+		sort.Strings(names)
+		for _, k := range names {
+			if !reflect.DeepEqual(g[k], w[k]) {
+				return firstDiff(path+"."+k, g[k], w[k])
+			}
+		}
+	case []any:
+		g, ok := got.([]any)
+		if !ok || len(g) != len(w) {
+			return fmt.Sprintf("%s: got %v, want %d items", path, got, len(w))
+		}
+		for i := range w {
+			if !reflect.DeepEqual(g[i], w[i]) {
+				return firstDiff(fmt.Sprintf("%s[%d]", path, i), g[i], w[i])
+			}
+		}
+	}
+	return fmt.Sprintf("%s: got %v, want %v", path, got, want)
+}
+
+func dropDefaults(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		out := map[string]any{}
+		for k, val := range x {
+			val = dropDefaults(val)
+			switch d := val.(type) {
+			case nil:
+				continue
+			case string:
+				if d == "" {
+					continue
+				}
+			case float64:
+				if d == 0 {
+					continue
+				}
+			case bool:
+				if !d {
+					continue
+				}
+			case []any:
+				if len(d) == 0 {
+					continue
+				}
+			}
+			out[k] = val
+		}
+		return out
+	case []any:
+		for i := range x {
+			x[i] = dropDefaults(x[i])
+		}
+	}
+	return v
 }
